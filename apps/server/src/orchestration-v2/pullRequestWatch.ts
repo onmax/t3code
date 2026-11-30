@@ -235,7 +235,16 @@ export function evaluatePullRequestWatch(
       remark.author?.login.toLowerCase() !== own
     );
   });
-  const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark));
+  // Bots rewrite status comments (progress lists, previews, bundle sizes) many times per push;
+  // their edits only move the watermark. A bot's new comment or review still wakes.
+  const botEdit = (remark: PullRequestComment) => {
+    const created = Date.parse(remark.createdAt);
+    return (
+      (remark.author?.isBot === true || remark.author?.login.endsWith("[bot]") === true) &&
+      (created < through || (created === through && watch.remarkIds.includes(remark.id)))
+    );
+  };
+  const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark) && !botEdit(remark));
   if (actionable.length > 0) changes.push({ kind: "remarks", remarks: actionable });
   const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
   const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);
