@@ -408,12 +408,12 @@ const WatchPullRequestInput = Schema.Struct({
   until: Schema.optional(
     PullRequestWatchUntil.annotate({
       description:
-        'How long this thread stays working. Omit to keep the current value; a new watch starts at "checks". "checks": until checks finish, for a PR you hand to the user. "merged": until it merges, closes or is unwatched; needs mergeRequested.',
+        'How long this thread stays working. Omit to keep the current value; a new watch starts at "checks". "checks": until checks finish. "merged": until it merges or closes; needs mergeRequested.',
     }),
   ),
   mergeRequested: Schema.optional(
     Schema.Boolean.annotate({
-      description: "true only if the user asked you to merge this PR or to report its merge.",
+      description: "true if the user asked to merge",
     }),
   ),
 });
