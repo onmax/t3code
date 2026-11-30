@@ -158,6 +158,7 @@ interface HarnessOptions {
     PullRequestOperationError
   >;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly watches?: Partial<PullRequestWatchService.PullRequestWatchService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
@@ -184,7 +185,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
-    Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+    Layer.mock(PullRequestWatchService.PullRequestWatchService)({ ...options.watches }),
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
       listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),
@@ -1213,6 +1214,42 @@ describe("source control tools", () => {
         .pipe(Effect.flip);
       expect(unpinned._tag).toBe("PullRequestForgeError");
       expect(actions).toHaveLength(2);
+    }),
+  );
+
+  it.effect("watches until merged only when the user asked for the merge", () =>
+    Effect.gen(function* () {
+      const watched: Array<unknown> = [];
+      const harness = yield* makeHarness({
+        watches: {
+          setWatching: (input) =>
+            Effect.sync(() => {
+              watched.push(input.until);
+              return {
+                host: "github.com",
+                repository: "t3tools/t3code",
+                number: 42,
+                url: "https://github.com/t3tools/t3code/pull/42",
+                watching: true,
+                wasWatching: false,
+              };
+            }),
+        },
+      });
+      const error = yield* harness
+        .call("watch_pull_request", { number: 42, until: "merged" })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "PullRequestWatchMergeNotRequestedError" });
+      expect(error.message).toContain('watch until: "checks"');
+      expect(watched).toEqual([]);
+
+      yield* harness.call("watch_pull_request", { number: 42, until: "checks" });
+      yield* harness.call("watch_pull_request", {
+        number: 42,
+        until: "merged",
+        mergeRequested: true,
+      });
+      expect(watched).toEqual(["checks", "merged"]);
     }),
   );
 

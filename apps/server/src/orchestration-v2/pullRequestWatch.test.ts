@@ -920,7 +920,7 @@ describe("evaluatePullRequestWatch", () => {
   });
 
   it("reports edits after the watermark once and counts them toward the wake limit", () => {
-    const old = remark("greptile[bot]", "2026-10-02T11:00:00Z");
+    const old = remark("reviewer", "2026-10-02T11:00:00Z");
     const watching = watch({
       headSha: "aaaaaaaaaa",
       remarkIds: [old.id],
@@ -941,7 +941,7 @@ describe("evaluatePullRequestWatch", () => {
   });
 
   it("wakes once per edit of a remark seen at the watermark, never for the agent's own", () => {
-    const seen = remark("ci-bot", "2026-10-10T19:52:40.000Z");
+    const seen = remark("reviewer", "2026-10-10T19:52:40.000Z");
     const watching = watch({
       headSha: "aaaaaaaaaa",
       remarksThrough: seen.createdAt,
@@ -992,7 +992,7 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(evaluatePullRequestWatch(report.next, detail(), comments).changes, []);
   });
 
-  it("skips CodeRabbit review acknowledgements and wakes once for their outcome edits", () => {
+  it("skips CodeRabbit review acknowledgements and their outcome edits", () => {
     const current = `<!-- This is an auto-generated reply by CodeRabbit -->
 <details>
 <summary>✅ Actions performed</summary>
@@ -1009,6 +1009,7 @@ Review triggered.
     ] as const) {
       const queued = {
         ...remark(login, "2026-10-02T12:06:00Z", acknowledgement),
+        author: { login, name: null, avatarUrl: null, isBot: true },
         kind: "issue-comment" as const,
         path: null,
       };
@@ -1027,15 +1028,54 @@ Review triggered.
         editedAt: "2026-10-02T12:07:00Z",
       };
       const finished = evaluatePullRequestWatch(progress.next, detail(), [outcome]);
-      assert.deepEqual(finished.changes, [{ kind: "remarks", remarks: [outcome] }]);
-      assert.equal(finished.next.wakes, 3);
-      assert.deepEqual(evaluatePullRequestWatch(finished.next, detail(), [outcome]).changes, []);
+      assert.deepEqual(finished.changes, []);
+      assert.equal(finished.next.remarksThrough, outcome.editedAt);
+      assert.equal(finished.next.wakes, 2);
 
       const late = remark("reviewer", queued.createdAt);
       const mixed = evaluatePullRequestWatch(watching, detail(), [queued, late]);
       assert.deepEqual(mixed.changes, [{ kind: "remarks", remarks: [late] }]);
       assert.deepEqual(mixed.next.remarkIds, [queued.id, late.id]);
     }
+  });
+
+  it("wakes for a bot's new comments and reviews but not for edits to its comments", () => {
+    const bot = (login: string, createdAt: string, isBot?: true) => ({
+      ...remark(login, createdAt, "| Session | Status |\n| run 1 | queued |"),
+      author: { login, name: null, avatarUrl: null, ...(isBot && { isBot }) },
+      kind: "issue-comment" as const,
+      path: null,
+    });
+    const status = bot("vite-hub", "2026-10-02T12:05:00Z", true);
+    const preview = bot("pkg-pr-new[bot]", "2026-10-02T12:05:00Z");
+    const posted = evaluatePullRequestWatch(watch({ wakes: 2 }), detail(), [status, preview]);
+    assert.deepEqual(posted.changes, [{ kind: "remarks", remarks: [status, preview] }]);
+
+    const edits = [
+      {
+        ...status,
+        body: "| Session | Status |\n| run 1 | done |",
+        editedAt: "2026-10-02T12:09:00Z",
+      },
+      { ...preview, editedAt: "2026-10-02T12:10:00Z" },
+    ];
+    const edited = evaluatePullRequestWatch(posted.next, detail(), edits);
+    assert.deepEqual(edited.changes, []);
+    assert.equal(edited.next.remarksThrough, "2026-10-02T12:10:00Z");
+    assert.equal(edited.next.wakes, posted.next.wakes);
+
+    const review = {
+      ...bot("pullfrog", "2026-10-02T12:11:00Z", true),
+      kind: "review" as const,
+      body: "No new issues found.",
+      reviewState: "COMMENTED",
+    };
+    const human = {
+      ...remark("reviewer", "2026-10-02T12:00:00Z"),
+      editedAt: "2026-10-02T12:12:00Z",
+    };
+    const later = evaluatePullRequestWatch(edited.next, detail(), [...edits, review, human]);
+    assert.deepEqual(later.changes, [{ kind: "remarks", remarks: [review, human] }]);
   });
 
   it("keeps other replies and outcomes actionable beside CodeRabbit review progress", () => {

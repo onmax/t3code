@@ -65,6 +65,7 @@ import {
   PullRequestListFailedError,
   type PullRequestTargetInput,
   PullRequestThreadRequiredError,
+  PullRequestWatchMergeNotRequestedError,
   PullRequestGuideFailedError,
   PullRequestProjectNotFoundError,
   PullRequestsToolkit,
@@ -409,10 +410,16 @@ const make = Effect.gen(function* () {
 
   // The domain service owns the registration span.
   const setWatching = Effect.fnUntraced(function* (
-    input: PullRequestTargetInput & { readonly until?: PullRequestWatchUntil | undefined },
+    input: PullRequestTargetInput & {
+      readonly until?: PullRequestWatchUntil | undefined;
+      readonly mergeRequested?: boolean | undefined;
+    },
     watching: boolean,
   ) {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
+    if (input.until === "merged" && input.mergeRequested !== true) {
+      return yield* new PullRequestWatchMergeNotRequestedError();
+    }
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
     return yield* watches

@@ -94,6 +94,15 @@ export class PullRequestThreadRequiredError extends Schema.TaggedError<PullReque
   }
 }
 
+export class PullRequestWatchMergeNotRequestedError extends Schema.TaggedError<PullRequestWatchMergeNotRequestedError>()(
+  "PullRequestWatchMergeNotRequestedError",
+  {},
+) {
+  override get message(): string {
+    return 'until: "merged" needs mergeRequested: true, which means the user asked you to merge this PR or to tell them when it merges. Otherwise end your turn; reviewers and checks take it from here, or watch until: "checks".';
+  }
+}
+
 export class PullRequestLinkFailedError extends Schema.TaggedError<PullRequestLinkFailedError>()(
   "PullRequestLinkFailedError",
   { cause: Schema.Defect() },
@@ -184,6 +193,7 @@ export const PullRequestToolError = Schema.Union([
   PullRequestUrlUnavailableError,
   PullRequestRepositoryInvalidError,
   PullRequestThreadRequiredError,
+  PullRequestWatchMergeNotRequestedError,
   PullRequestLinkFailedError,
   PullRequestUnlinkFailedError,
   PullRequestListFailedError,
@@ -398,7 +408,12 @@ const WatchPullRequestInput = Schema.Struct({
   until: Schema.optional(
     PullRequestWatchUntil.annotate({
       description:
-        'How long this thread stays working. Omit to keep the current value; a new watch starts at "checks". "checks": until checks finish, for a PR you hand to the user. "merged": until it merges, closes or is unwatched, when you act on it yourself, such as merging after approval.',
+        'How long this thread stays working. Omit to keep the current value; a new watch starts at "checks". "checks": until checks finish. "merged": until it merges or closes; needs mergeRequested.',
+    }),
+  ),
+  mergeRequested: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "true if the user asked to merge",
     }),
   ),
 });
